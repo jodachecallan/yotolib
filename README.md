@@ -63,10 +63,16 @@ The app binds to `127.0.0.1`, starting at port 8765, and opens in your browser. 
 ## Usage
 
 1. In **Settings**, set a library folder and a different backup folder. The defaults are `library/` and `backups/` next to the app.
-2. Read the card URL with the NXP TagInfo app ([App Store](https://apps.apple.com/es/app/nfc-taginfo-by-nxp/id1246143596), [Google Play](https://play.google.com/store/apps/details?id=com.nxp.taginfolite)): Scan & Launch, then hold the card to the phone.
+2. Read the card URL with the NXP TagInfo app ([App Store](https://apps.apple.com/es/app/nfc-taginfo-by-nxp/id1246143596), [Google Play](https://play.google.com/store/apps/details?id=com.nxp.taginfolite)): Scan & Launch, then hold the card to the phone. In Chrome on Android you can skip this step: see [Scan cards with a phone](#scan-cards-with-a-phone).
 3. In **Add cards**, paste one or more Yoto card links (`https://yoto.io/...`), one per line. Other links are refused. Card artwork and audio are downloaded only over https from public addresses. Confirm that you legally own the cards, or have permission to keep a copy, then download. The full terms are in **Settings**.
 4. Each card is stored as `library/<card id>/` with `card.json`, the cover, `audio/`, and `images/`. A dated zip of that folder is written to the backup folder. Pasting a card that is already in the library skips it. Check **Replace cards already in the library** to download it again, replace the library folder, and write a new zip.
 5. `backups/recovery.json` stores the card id, title, and URL for every card saved, including cards whose library folder was later removed. Use that list to download the library again.
+
+## Scan cards with a phone
+
+In Chrome on Android, **Add cards** has a **Scan cards** button. Choose it, allow NFC, and hold up your cards one after another. Each card's link is added to the list, and nothing is downloaded until you confirm and choose **Download**.
+
+The browser only allows this over `https://`, or on `localhost`. To use it with YotoLib on another computer, put an https reverse proxy in front of it, such as an Ingress with TLS or [Tailscale Serve](https://tailscale.com/kb/1242/tailscale-serve), and add its host name to `YOTOLIB_ALLOWED_HOSTS`. Safari and Firefox cannot read NFC from a web page, so the button does not appear there.
 
 ## Google Drive backup
 
