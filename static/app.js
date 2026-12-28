@@ -5,6 +5,7 @@ const state = {
   page: "home",
   cardId: null,
   jobTimer: null,
+  scan: null,
   driveTimer: null,
   drivePopup: null,
   drive: null,
@@ -27,6 +28,7 @@ function show(page, scrollY = 0) {
   stopPlayback();
   stopJobPoll();
   stopDrivePoll();
+  stopScan();
   state.page = page;
   state.cardId = page === "library" ? state.cardId : null;
   navButtons.forEach((button) => {
@@ -53,7 +55,7 @@ function loadHome() {
           ${mark('<path d="M10.2 13.2a4.2 4.2 0 0 0 6 .1l1.7-1.7a4.2 4.2 0 0 0-6-6L10.6 6.9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M13.8 10.8a4.2 4.2 0 0 0-6-.1l-1.7 1.7a4.2 4.2 0 0 0 6 6l1.3-1.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>')}
           <div class="step-copy">
             <strong>Get the card’s link.</strong>
-            <p>Hold the card to your phone with an NFC app such as NXP TagInfo, then copy the link it shows.</p>
+            <p>Hold the card to your phone with an NFC app such as NXP TagInfo, then copy the link it shows. In Chrome on Android, you can scan cards from the Add cards page instead.</p>
           </div>
         </li>
         <li>
@@ -559,6 +561,100 @@ function renderJob(job) {
     <div class="log" id="job-log">${logs}</div>`;
 }
 
+// Web NFC: only Chrome-based browsers on Android have it, and only over https
+// (or on localhost). Other browsers paste links as before.
+function scanMarkup() {
+  if ("NDEFReader" in window) {
+    return `
+        <div class="scan">
+          <button type="button" class="ghost" id="scan-cards">Scan cards</button>
+          <p class="muted" id="scan-status" role="status">Hold cards to this phone to add their links.</p>
+        </div>`;
+  }
+  if (!window.isSecureContext && /Android.*Chrome\//.test(navigator.userAgent)) {
+    return `<p class="muted">To scan cards with this phone, open YotoLib over https.</p>`;
+  }
+  return "";
+}
+
+function cardIdFromLink(link) {
+  let url;
+  try {
+    url = new URL(link.trim());
+  } catch (_error) {
+    return null;
+  }
+  if (!["https:", "http:"].includes(url.protocol)) return null;
+  if (!["yoto.io", "www.yoto.io"].includes(url.hostname)) return null;
+  const parts = url.pathname.split("/").filter(Boolean);
+  return parts.length === 1 ? parts[0] : null;
+}
+
+function setScanStatus(message) {
+  const status = document.querySelector("#scan-status");
+  if (status) status.textContent = message;
+}
+
+async function toggleScan() {
+  if (state.scan) {
+    stopScan();
+    setScanStatus("Scanning stopped.");
+    return;
+  }
+  const scan = new AbortController();
+  state.scan = scan;
+  document.querySelector("#scan-cards").textContent = "Stop scanning";
+  setScanStatus("Starting…");
+  try {
+    const reader = new NDEFReader();
+    reader.addEventListener("reading", (event) => {
+      if (!scan.signal.aborted) addScannedCard(event.message);
+    });
+    reader.addEventListener("readingerror", () => {
+      if (!scan.signal.aborted) setScanStatus("That card could not be read. Hold it still and try again.");
+    });
+    await reader.scan({ signal: scan.signal });
+    if (!scan.signal.aborted) setScanStatus("Hold a card to the back of the phone.");
+  } catch (error) {
+    if (scan.signal.aborted) return;
+    stopScan();
+    setScanStatus({
+      NotAllowedError: "NFC permission was refused. Allow it in the browser’s site settings, then try again.",
+      NotSupportedError: "This phone has no NFC reader the browser can use.",
+      NotReadableError: "NFC is turned off. Turn it on in the phone’s settings, then try again.",
+    }[error.name] || `Scanning could not start: ${error.message}`);
+  }
+}
+
+function addScannedCard(message) {
+  const link = message.records
+    .filter((record) => record.recordType === "url" || record.recordType === "absolute-url")
+    .map((record) => new TextDecoder().decode(record.data).trim())
+    .find(cardIdFromLink);
+  if (!link) {
+    setScanStatus("That is not a Yoto card.");
+    return;
+  }
+  const box = document.querySelector("#urls");
+  const lines = box.value.split("\n").map((line) => line.trim()).filter(Boolean);
+  if (lines.some((line) => cardIdFromLink(line) === cardIdFromLink(link))) {
+    setScanStatus("That card is already in the list. Hold up the next one.");
+    return;
+  }
+  lines.push(link);
+  box.value = `${lines.join("\n")}\n`;
+  navigator.vibrate?.(100);
+  setScanStatus(`Card added, ${lines.length} in the list. Hold up the next one.`);
+}
+
+function stopScan() {
+  if (!state.scan) return;
+  state.scan.abort();
+  state.scan = null;
+  const button = document.querySelector("#scan-cards");
+  if (button) button.textContent = "Scan cards";
+}
+
 async function loadAdd() {
   stopJobPoll();
   view.innerHTML = `
@@ -566,6 +662,7 @@ async function loadAdd() {
       <h2>Add cards</h2>
       <p class="muted">Paste one or more Yoto URLs, one per line. Each card stays in your library, and a zip copy is written to the backup folder. Only add cards you legally own, or cards you have permission to keep a copy of.</p>
       <form id="add-form">
+        ${scanMarkup()}
         <div class="field">
           <label for="urls">Yoto URLs</label>
           <textarea id="urls" name="urls" placeholder="https://yoto.io/…"></textarea>
@@ -584,6 +681,7 @@ async function loadAdd() {
       <div id="job"></div>
     </section>`;
   document.querySelector("#add-form").addEventListener("submit", startJob);
+  document.querySelector("#scan-cards")?.addEventListener("click", toggleScan);
   document.querySelector("#read-terms").addEventListener("click", () => {
     show("settings");
     document.querySelector("#terms-heading")?.scrollIntoView({ block: "start" });
@@ -615,6 +713,7 @@ async function startJob(event) {
         confirm_ownership: true,
       }),
     });
+    stopScan();
     watchJob(job);
   } catch (error) {
     document.querySelector("#job").innerHTML = `<p class="banner">${escapeHtml(error.message)}</p>`;

@@ -530,6 +530,9 @@ textarea { min-height: 180px; resize: vertical; }
 
 .field { margin: 16px 0; }
 
+.scan { margin-top: 16px; }
+.scan p { margin: 8px 0 0; }
+
 .check {
   display: flex;
   align-items: center;
